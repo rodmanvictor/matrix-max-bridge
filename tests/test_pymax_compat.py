@@ -2,10 +2,29 @@ import unittest
 from pymax.types.domain.attachments.video import VideoRequest
 from pymax.dispatch.mapping import EventResolver
 from pymax.protocol import Command, Opcode
+from pymax.formatting.markdown import Formatter
 from types import SimpleNamespace
 from unittest.mock import patch
 
 class CompatibilityTests(unittest.TestCase):
+    def test_bold_markers_become_native_max_formatting(self):
+        text, entities = Formatter.format_markdown('**Заголовок**\nТекст')
+        self.assertEqual(text, 'Заголовок\nТекст')
+        self.assertEqual([entity.type for entity in entities], ['STRONG'])
+
+    def test_code_fence_preserves_stars_as_literal_text(self):
+        text, entities = Formatter.format_markdown('```\n**Заголовок**```')
+        self.assertEqual(text, '**Заголовок**')
+        self.assertEqual([entity.type for entity in entities], ['CODE'])
+
+    def test_personal_client_underline_syntax_differs_from_bot_api(self):
+        text, entities = Formatter.format_markdown('__текст__')
+        self.assertEqual(text, 'текст')
+        self.assertEqual([entity.type for entity in entities], ['UNDERLINE'])
+        text, entities = Formatter.format_markdown('++текст++')
+        self.assertEqual(text, '++текст++')
+        self.assertEqual(entities, [])
+
     def test_dynamic_video_cdn_path(self):
         result=VideoRequest.model_validate({'CACHE': True,'/video/a.mpd':['cdn.example.org']})
         self.assertEqual(result.url,'https://cdn.example.org/video/a.mpd')

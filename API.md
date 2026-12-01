@@ -98,3 +98,30 @@ Delayed messages, as observed against MAX on 2026-11-26:
 
 Test new behaviour in your own saved-messages chat (chat ID `0`) before using
 it in other chats.
+
+## Formatting messages for MAX
+
+The two integrations have different formatting contracts:
+
+- The [official MAX Bot API](https://dev.max.ru/docs-api/use-cases/sending-messages/text-formatting)
+  parses Markdown or HTML only when the corresponding `format` is set in the
+  bot request. That documentation describes bots, not the personal-account
+  protocol used by this bridge.
+- The personal-account bridge uses the vendored PyMax formatter for both
+  sending and editing. It converts `**bold**` to a native `STRONG` element,
+  single `*` or `_` to emphasis, `~~` to strikethrough, `__` to underline,
+  and `[label](https://example.com)` to a link. In this implementation `__`
+  is not bold and `++underline++` is not parsed. Do not assume the bot API's
+  entire Markdown syntax is supported by PyMax.
+- Pass intended formatting to the formatter; do not surround an ordinary
+  message with a code fence merely to preserve Markdown source. Within a code
+  span or block the stars remain literal and the text is monospaced. If a
+  transport does not parse formatting, send plain text without markers unless
+  the sender explicitly wants literal markers.
+- Check a new transport or formatting pattern in saved messages before sending
+  externally. MAX history returned by `matrix-max history` exposes message text
+  but not formatting entities; the absence of stars alone does not prove bold
+  was rendered. An acceptance or Matrix event ID also does not prove delivery.
+- Native MAX delayed messages fire on whole minutes. For a requested interval
+  shorter than one minute, use a verified immediate-send path with a timer and
+  confirm delivery rather than scheduling multiple messages in the same minute.
