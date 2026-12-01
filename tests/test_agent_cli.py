@@ -27,6 +27,19 @@ class MaxCLITests(unittest.TestCase):
     def test_index_is_post_and_includes_page_bound(self):
         method,path=self.invoke(['index','--chat','42','--pages','2'])
         self.assertEqual(method,'POST');self.assertIn('/index?',path);self.assertIn('pages=2',path)
+    def test_edit_posts_exact_file_bytes_to_selected_message(self):
+        import tempfile
+        from pathlib import Path
+        conn=MagicMock();response=conn.getresponse.return_value
+        response.status=200;response.read.return_value=b'{"edited":true}'
+        with tempfile.TemporaryDirectory() as directory:
+            path=Path(directory)/'message.txt';path.write_text('  **текст**\n',encoding='utf-8')
+            args=['matrix-max','edit','--chat','42','--message','77','--text-file',str(path)]
+            with patch.object(self.mod,'UnixHTTP',return_value=conn),patch.object(sys,'argv',args),contextlib.redirect_stdout(io.StringIO()): self.mod.main()
+        method,route=conn.request.call_args.args[:2]
+        self.assertEqual(method,'POST');self.assertIn('/message/edit?',route)
+        self.assertIn('chat=42',route);self.assertIn('message=77',route)
+        self.assertEqual(conn.request.call_args.kwargs['body'],'  **текст**\n'.encode())
 
 class MatrixSearchCLITests(unittest.TestCase):
     def setUp(self): self.mod=load_script('matrixcli','tools/matrix-agent')

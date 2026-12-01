@@ -140,6 +140,51 @@ class LocalRPCTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(RuntimeError): await start_rpc(path,lambda:None)
             self.assertEqual(path.read_text(),'do not erase')
 
+class EditMessageTests(unittest.IsolatedAsyncioTestCase):
+    def _user(self, message):
+        client = O(me=O(contact=O(id=7)), get_message=AsyncMock(return_value=message),
+                   edit_message=AsyncMock(return_value=O(id=77)))
+        return O(mxid='@owner:test', max_client=O(is_ready=True, client=client)), client
+
+    async def _edit(self, user, query, body):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'rpc.sock'
+            runner = await start_rpc(path, lambda: user)
+            try:
+                async with ClientSession(connector=UnixConnector(path=str(path))) as session:
+                    async with session.post('http://localhost/message/edit?' + query, data=body) as response:
+                        if response.content_type != 'application/json':
+                            return response.status, {'error': await response.text()}
+                        return response.status, await response.json()
+            finally:
+                await runner.cleanup()
+
+    async def test_edits_own_text_without_returning_private_content(self):
+        user, client = self._user(O(id=77, sender=7, attaches=[]))
+        status, data = await self._edit(user, 'chat=5&message=77', '  **Заголовок**\nТекст  '.encode())
+        self.assertEqual(status, 200)
+        self.assertEqual(data, {'chat_id': 5, 'id': 77, 'edited': True})
+        client.edit_message.assert_awaited_once_with(chat_id=5, message_id=77, text='  **Заголовок**\nТекст  ')
+
+    async def test_rejects_foreign_missing_and_attachment_messages(self):
+        for message in (None, O(id=77, sender=8, attaches=[]), O(id=77, sender=7, attaches=[O()])):
+            user, client = self._user(message)
+            status, data = await self._edit(user, 'chat=5&message=77', b'new text')
+            self.assertEqual(status, 400)
+            self.assertIn('error', data)
+            client.edit_message.assert_not_awaited()
+
+    async def test_rejects_invalid_id_empty_bad_utf8_and_oversize(self):
+        user, client = self._user(O(id=77, sender=7, attaches=[]))
+        for query, body in (('chat=x&message=77', b'hello'), ('chat=5&message=0', b'hello'),
+                            ('chat=5&message=77', b'   '), ('chat=5&message=77', b'\xff'),
+                            ('chat=5&message=77', b'x' * (16 * 1024 + 1))):
+            status, data = await self._edit(user, query, body)
+            self.assertEqual(status, 400)
+            self.assertIn('error', data)
+        client.edit_message.assert_not_awaited()
+
+
 class DelayedMessageTests(unittest.IsolatedAsyncioTestCase):
     """Native MAX delayed messages through the local socket."""
     def _user(self, delayed=None):

@@ -50,6 +50,12 @@ for this API. The accompanying CLI `tools/matrix-max` accepts
 - `POST /open-contact?id=...`, `POST /open-chat?id=...`: create or find a
   local Matrix room for a selected known contact/chat. These endpoints do not
   send a MAX message. The CLI also joins the room as the local Matrix owner.
+- `POST /message/edit?chat=...&message=...`: replace the text of one explicitly
+  selected message owned by the connected account. The UTF-8 request body is at
+  most 16 KiB; PyMax interprets its Markdown. Messages with attachments and
+  messages from other people are rejected. The response contains only IDs and
+  an `edited` flag, not the message text. For example:
+  `matrix-max edit --chat 0 --message 123 --text-file revised.txt`.
 - `POST /delayed/send?chat=...&at=UNIX_SECONDS&kind=text`: schedule a native
   MAX delayed message; the request body is the UTF-8 text, at most 16 KiB.
   With `kind=image|video|file&name=FILENAME` the body is the raw attachment,
@@ -77,6 +83,8 @@ owner. Keep it mode 0600 and do not expose it to other containers.
 The archive stores message text, names and file names in the bridge database.
 Restrict access to the database and its backups. Messages may remain in the
 archive after they are deleted in MAX; there is no retention policy yet.
+An edit updates MAX directly; the local archive or Matrix copy may still show
+the old text until refreshed or synchronized. Confirm the result in MAX history.
 
 Delayed messages, as observed against MAX on 2026-11-26:
 

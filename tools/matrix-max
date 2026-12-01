@@ -57,6 +57,12 @@ def delayed_command(args):
         if not body:raise SystemExit('Пустой текст или файл')
         if len(body)>50*1024*1024:raise SystemExit('Файл больше 50 МиБ')
         method,route='POST','/delayed/send';headers={'Content-Type':'application/octet-stream'}
+    elif args.action=='edit':
+        params={'chat':args.chat,'message':args.message}
+        body=Path(args.text_file).read_bytes()
+        if not body:raise SystemExit('Пустой текст')
+        if len(body)>16*1024:raise SystemExit('Текст больше 16 КиБ')
+        method,route='POST','/message/edit';headers={'Content-Type':'application/octet-stream'}
     elif args.action=='delayed':
         method,route,params='GET','/delayed',{'chat':args.chat}
     else:
@@ -95,8 +101,9 @@ def main():
     g=d.add_mutually_exclusive_group(required=True);g.add_argument('--text-file');g.add_argument('--file');d.add_argument('--kind',choices=('auto','image','video','file'),default='auto')
     d=sub.add_parser('delayed',help='Список отложенных сообщений чата');d.add_argument('--chat',required=True,type=int);d.add_argument('--tz',default='Europe/Moscow')
     d=sub.add_parser('cancel-delayed',help='Отменить отложенное сообщение');d.add_argument('--chat',required=True,type=int);d.add_argument('--message',required=True,type=int)
+    d=sub.add_parser('edit',help='Изменить свое текстовое сообщение');d.add_argument('--chat',required=True,type=int);d.add_argument('--message',required=True,type=int);d.add_argument('--text-file',required=True)
     args=p.parse_args()
-    if args.action in ('send-delayed','delayed','cancel-delayed'):return delayed_command(args)
+    if args.action in ('send-delayed','delayed','cancel-delayed','edit'):return delayed_command(args)
     route=args.action
     opening=route in ('open-contact','open-chat')
     params={'id':args.id} if opening else {'q':getattr(args,'query','')}

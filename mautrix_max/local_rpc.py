@@ -115,6 +115,34 @@ async def send_delayed(user, request) -> dict:
     log.info('Scheduled a delayed MAX message: kind=%s lead=%ss', kind, lead)
     return result
 
+async def edit_message(user, request) -> dict:
+    """Edit an explicitly selected own text message without logging its contents."""
+    try:
+        chat_id = int(request.query['chat'])
+        message_id = int(request.query['message'])
+    except (KeyError, ValueError):
+        raise DelayedError('chat and message are required integers')
+    if message_id <= 0:
+        raise DelayedError('message must be a positive integer')
+    body = await _read_body(request, DELAYED_TEXT_MAX)
+    try:
+        text = body.decode('utf-8')
+    except UnicodeDecodeError:
+        raise DelayedError('text must be UTF-8')
+    if not text.strip():
+        raise DelayedError('text must not be empty')
+    client = user.max_client.client
+    message = await asyncio.wait_for(client.get_message(chat_id, message_id), timeout=30)
+    own_id = getattr(getattr(client.me, 'contact', None), 'id', None)
+    if message is None or own_id is None or message.sender != own_id:
+        raise DelayedError('message is missing or is not owned by the account')
+    if message.attaches:
+        raise DelayedError('messages with attachments cannot be edited')
+    edited = await asyncio.wait_for(client.edit_message(chat_id=chat_id, message_id=message_id, text=text), timeout=60)
+    if getattr(edited, 'id', None) != message_id:
+        raise RuntimeError('MAX returned an unexpected message')
+    return {'chat_id': chat_id, 'id': message_id, 'edited': True}
+
 async def list_delayed(client, chat_id: int) -> dict:
     """Delayed messages of one chat. MAX returns them only for an explicit DELAYED history request.
 
@@ -239,6 +267,8 @@ async def start_rpc(path: Path, get_user, archive=None):
                     return web.Response(body=media.data,content_type='application/octet-stream',headers={'Cache-Control':'no-store'})
                 elif request.path == '/delayed/send':
                     async with delayed_lock: result=await send_delayed(user,request)
+                elif request.path == '/message/edit':
+                    result=await edit_message(user,request)
                 elif request.path == '/delayed':
                     result=await list_delayed(client,int(request.query['chat']))
                 elif request.path == '/delayed/cancel':
@@ -276,7 +306,7 @@ async def start_rpc(path: Path, get_user, archive=None):
             log.warning('Local MAX operation failed: %s',type(exc).__name__)
             return web.json_response({'error':'MAX operation failed or is unavailable'},status=503)
     app=web.Application(client_max_size=1024)
-    app.add_routes([web.get('/contacts',handle),web.get('/chats',handle),web.get('/history',handle),web.get('/attachment',handle),web.post('/open-contact',handle),web.post('/open-chat',handle),web.post('/index',handle),web.get('/index/chats',handle),web.post('/directory/refresh',handle),web.get('/archive/messages',handle),web.get('/archive/contacts',handle),web.get('/archive/chats',handle),web.get('/archive/status',handle),web.post('/delayed/send',handle),web.get('/delayed',handle),web.post('/delayed/cancel',handle)])
+    app.add_routes([web.get('/contacts',handle),web.get('/chats',handle),web.get('/history',handle),web.get('/attachment',handle),web.post('/open-contact',handle),web.post('/open-chat',handle),web.post('/index',handle),web.get('/index/chats',handle),web.post('/directory/refresh',handle),web.get('/archive/messages',handle),web.get('/archive/contacts',handle),web.get('/archive/chats',handle),web.get('/archive/status',handle),web.post('/message/edit',handle),web.post('/delayed/send',handle),web.get('/delayed',handle),web.post('/delayed/cancel',handle)])
     runner=web.AppRunner(app,access_log=None)
     await runner.setup()
     try:
